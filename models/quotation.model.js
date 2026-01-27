@@ -17,22 +17,42 @@ exports.saveQuotation = async (data) => {
   return result.insertId;
 };
 
-exports.getAllQuotations = async ({ page, limit, search }) => {
+exports.fetchAllQuotations = async ({ page, limit, search, client_id }) => {
   const offset = (page - 1) * limit;
 
-  let whereClause = "";
+  let whereConditions = [];
   let params = [];
 
+  // 🔎 Search filter
   if (search) {
-    whereClause = `
-      WHERE 
+    whereConditions.push(`
+      (
         u.name LIKE ? OR
         u.email LIKE ? OR
+        u.phone LIKE ? OR
         p.title LIKE ?
-    `;
-    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      )
+    `);
+    params.push(
+      `%${search}%`,
+      `%${search}%`,
+      `%${search}%`,
+      `%${search}%`
+    );
   }
 
+  // 👤 Client filter
+  if (client_id) {
+    whereConditions.push(`q.client_id = ?`);
+    params.push(client_id);
+  }
+
+  const whereClause =
+    whereConditions.length > 0
+      ? `WHERE ${whereConditions.join(" AND ")}`
+      : "";
+
+  // ---------- FETCH DATA ----------
   const [rows] = await db.query(
     `
     SELECT 
@@ -42,27 +62,17 @@ exports.getAllQuotations = async ({ page, limit, search }) => {
       q.quotation_offer,
       q.quotation_pay_amount,
       q.created_at,
+      q.package_id,
+      q.client_id,
 
-      u.id AS client_id,
-      u.name AS client_name,
-      u.email AS client_email,
-      u.phone AS client_phone,
-
-      p.id AS pkg_id,
-      p.title AS pkg_title,
-      p.slug AS pkg_slug,
-      p.short_description AS pkg_short_description,
-      p.description AS pkg_description,
-      p.price AS pkg_price,
-      p.discount_price AS pkg_discount_price,
-      p.features AS pkg_features,
-      p.offer AS pkg_offer,
-      p.image AS pkg_image,
-      p.type AS pkg_type
+      u.name   AS client_name,
+      u.email  AS client_email,
+      u.phone  AS client_phone,
+      p.title  AS package_title
 
     FROM quotations q
-    LEFT JOIN users u ON q.client_id = u.id
-    LEFT JOIN packages p ON q.package_id = p.id
+    LEFT JOIN users u ON u.id = q.client_id
+    LEFT JOIN packages p ON p.id = q.package_id
     ${whereClause}
     ORDER BY q.id DESC
     LIMIT ? OFFSET ?
@@ -70,13 +80,13 @@ exports.getAllQuotations = async ({ page, limit, search }) => {
     [...params, Number(limit), Number(offset)]
   );
 
-  // 🔹 Total count (for pagination)
+  // ---------- TOTAL COUNT ----------
   const [[{ total }]] = await db.query(
     `
     SELECT COUNT(*) AS total
     FROM quotations q
-    LEFT JOIN users u ON q.client_id = u.id
-    LEFT JOIN packages p ON q.package_id = p.id
+    LEFT JOIN users u ON u.id = q.client_id
+    LEFT JOIN packages p ON p.id = q.package_id
     ${whereClause}
     `,
     params
@@ -84,6 +94,9 @@ exports.getAllQuotations = async ({ page, limit, search }) => {
 
   return { rows, total };
 };
+
+
+
 
 exports.getQuotationById = async (id) => {
   const [rows] = await db.query(`

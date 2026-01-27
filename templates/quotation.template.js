@@ -1,16 +1,34 @@
 module.exports = ({ client, pkg }) => {
-  const serviceList = pkg.data
+  // Parse the featured_point string into an array
+  let featuredPoints = [];
+  try {
+    featuredPoints = JSON.parse(pkg.featured_point || "[]");
+  } catch (e) {
+    console.error("Error parsing featured_point:", e);
+  }
+
+  // Map the features array (notes)
+  const notesList = (pkg.features || [])
     .map(
-      (item) => `
-      <li style="margin-bottom:10px; padding-left:20px; position:relative;">
-        <span style="color:#e48818; font-weight:bold; position:absolute; left:0;">✓</span>
-        ${item.name}
+      (note) => `
+      <li style="margin-bottom: 5px;">${note}</li>
+    `
+    )
+    .join("");
+
+  const totalMarketPrice = featuredPoints.reduce((acc, curr) => acc + parseInt(curr.price || 0), 0);
+
+  const serviceList = featuredPoints
+    .map(
+      (item, index) => `
+      <li style="margin-bottom:10px; font-weight:bold;">
+        ${index + 1}. ${item.name.toUpperCase()} (${parseInt(item.price).toLocaleString("en-IN")}/-)
       </li>
     `
     )
     .join("");
 
-  const detailsSection = pkg.data
+  const detailsSection = featuredPoints
     .map((item, index) => {
       const subs = item.sub_category
         .map(
@@ -46,57 +64,67 @@ module.exports = ({ client, pkg }) => {
     body {
       margin: 0;
       padding: 0;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      font-family: Arial, sans-serif;
       font-size: 14px;
       color: #2c3e50;
       line-height: 1.6;
       -webkit-print-color-adjust: exact;
     }
-    .page-content {
-      padding: 10px; /* Reduced because Puppeteer Margins handle the rest */
-    }
-
+    .page-content { padding: 20px; }
   </style>
 </head>
 <body>
   <div class="page-content">
-    <div style="background:#fff; padding:30px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,.05);">
-      <p>Dear <strong style="color:#e48818;">${client.name}</strong>,</p>
-      <p><strong style="color:#e48818;">${client.email}</strong></p>
-      <p><strong style="color:#e48818;">${client.phone}</strong></p>
+    <p>Dear <strong style="color:#e48818;">${client.name}</strong>,</p>
+    <p>Email: <strong>${client.email}</strong> | Phone: <strong>${client.phone}</strong></p>
 
-      <p>Thank you for your interest. Below are the details for our 
-         <strong style="color:#e48818;">${pkg.title}</strong> package.</p>
+    <div style="width: 100%; background-color: #e68a1e; border-radius: 20px; overflow: hidden; color: white; margin-top: 20px;">
+        <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td style="width: 45%; padding: 25px; text-align: left; vertical-align: middle;">
+                    <ul style="list-style-type: none; margin: 0; padding: 0; font-weight: bold; font-size: 15px; line-height: 1.8;">
+                        ${serviceList}
+                    </ul>
+                </td>
 
-      <div class="pricing-container" style="display:flex; margin-top:30px; border:1px solid #e9ecef; border-radius:8px; overflow:hidden;">
-        <div style="width:50%; background:#f8f9fa; padding:25px;">
-          <h3 style="color:#e48818;">Key Features</h3>
-          <ul style="list-style:none; padding-left:0;">
-            ${serviceList}
-          </ul>
-        </div>
-        <div style="width:50%; display:flex; flex-direction:column;">
-          <div style="flex:1; background:#95a5a6; color:#fff; text-align:center; padding:25px;">
-            <div>Estimated Market Price</div>
-            <strong style="font-size:26px;">${parseInt(pkg.price).toLocaleString("en-IN")}/-</strong>
-          </div>
-          <div style="flex:1; background:#fff3cd; text-align:center; padding:25px;">
-            <div>Your Premium Package Cost</div>
-            <strong style="font-size:32px; color:#e48818;">${parseInt(pkg.discount_price).toLocaleString("en-IN")}/-</strong>
-          </div>
-        </div>
-      </div>
+                <td style="width: 22%; background-color: #ffffff; color: #000000; padding: 20px 10px; text-align: center; vertical-align: middle; border-left: 2px solid #e68a1e; border-right: 2px solid #e68a1e;">
+                    <div style="font-size: 18px; font-weight: 900; margin-bottom: 10px; line-height: 1.2;">
+                        ESTIMATED<br>MARKET PRICE
+                    </div>
+                    <div style="position: relative; display: inline-block; font-size: 24px; font-weight: 900;">
+                        ${totalMarketPrice.toLocaleString("en-IN")}/-
+                        <div style="position: absolute; top: 50%; left: -5%; width: 110%; height: 3px; background-color: #000; transform: rotate(20deg);"></div>
+                        <div style="position: absolute; top: 50%; left: -5%; width: 110%; height: 3px; background-color: #000; transform: rotate(-20deg);"></div>
+                    </div>
+                </td>
 
-      <div style="margin-top:40px;">
-        <h3 style="color:#e48818;">Detailed Inclusions</h3>
-        ${detailsSection}
-      </div>
-
-      <div style="margin-top:40px; background:#fff3cd; padding:15px; text-align:center;">
-        <strong>Important Note:</strong>
-        ${pkg.short_description || "Extra pages will be charged accordingly."}
-      </div>
+                <td style="width: 33%; padding: 20px; text-align: center; vertical-align: middle;">
+                    <div style="font-size: 20px; font-weight: bold; margin-bottom: 10px; line-height: 1.2; text-transform: uppercase;">
+                        ${pkg.title}<br>PACKAGE COST
+                    </div>
+                    <div style="font-size: 36px; font-weight: 900;">
+                        ${parseInt(pkg.discount_price || 0).toLocaleString("en-IN")}/-
+                    </div>
+                </td>
+            </tr>
+        </table>
     </div>
+
+    <div style="margin-top:20px;">
+      <h3 style="color:#e48818; text-transform: uppercase; border-bottom: 2px solid #e48818; display: inline-block; padding-bottom: 5px;">
+        Detailed Inclusions
+      </h3>
+      ${detailsSection}
+    </div>
+
+    ${pkg.features && pkg.features.length > 0 ? `
+    <div style="margin-top:20px; padding:15px; background-color: #f9f9f9; border-radius: 8px; border: 1px solid #ddd;">
+      <strong style="color: #2c3e50; display: block; margin-bottom: 10px;">Project Notes & Features:</strong>
+      <ul style="margin: 0; padding-left: 20px; color: #555;">
+        ${notesList}
+      </ul>
+    </div>
+    ` : ''}
   </div>
 </body>
 </html>

@@ -19,7 +19,7 @@ exports.createQuotationPdf = async (req, res) => {
 
     res.json({
       success: true,
-      downloadUrl: `http://localhost:4000/api/pdfs/${fileName}`,
+      downloadUrl: `https://agency-api.shreekrishnadigital.com/api/pdfs/${fileName}`,
     });
   } catch (err) {
     console.error(err);

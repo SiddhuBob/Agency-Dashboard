@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const packageController = require('../controllers/packageController');
-const setUploadFolder = require("../middleware/upload");
-const { upload } = require("../middleware/upload");
+
+const { uploadSingleImage, setUploadFolder } = require("../middleware/upload");
 // Create package
-router.post('/',  setUploadFolder("packages"),upload.single("image"),packageController.createPackage);
+router.post('/',  setUploadFolder("packages"),uploadSingleImage,packageController.createPackage);
 
 // Get all packages
 router.get('/', packageController.getPackages);
@@ -13,7 +13,7 @@ router.get('/', packageController.getPackages);
 router.get('/:id', packageController.getPackageById);
 
 // Update package
-router.put('/:id', packageController.updatePackage);
+router.put('/:id', setUploadFolder("packages"),uploadSingleImage,packageController.updatePackage);
 
 // Delete package
 router.delete('/:id', packageController.deletePackage);

@@ -19,16 +19,33 @@ exports.createQuotation = async (req, res) => {
 
     // 1️⃣ Fetch client & package
     const { client, pkg } =
-      await quotationService.getClientAndPackage({
+      await quotationService({
         client_id,
         package_id,
       });
 
+    // Validate required fields
+    if (!client || !pkg) {
+      return res.status(404).json({
+        success: false,
+        message: "Client or package not found",
+      });
+    }
+
+    if (!client.name || !pkg.slug) {
+      return res.status(400).json({
+        success: false,
+        message: "Client name or package slug is missing",
+      });
+    }
+
     // 2️⃣ Generate HTML
     const htmlContent = quotationTemplate({ client, pkg });
 
-    // 3️⃣ File name
-    const fileName = `quotation-${client.name.replace(/\s+/g, "_")}-${pkg.slug}.pdf`;
+    // 3️⃣ File name (with fallback for safety)
+    const clientName = (client.name || "client").replace(/\s+/g, "_");
+    const packageSlug = pkg.slug || "package";
+    const fileName = `quotation-${clientName}-${packageSlug}-${Date.now()}.pdf`;
 
     // 4️⃣ Generate PDF
     const pdfPath = await htmlToPdf(htmlContent, fileName);
@@ -70,59 +87,35 @@ exports.createQuotation = async (req, res) => {
  */
 exports.getAllQuotations = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.max(parseInt(req.query.limit) || 10, 1);
     const search = req.query.search || "";
+    const client_id = req.query.client_id || null;
 
-    const { rows, total } = await quotationModel.getAllQuotations({
+    const { rows, total } = await quotationModel.fetchAllQuotations({
       page,
       limit,
       search,
+      client_id,
     });
-
-    const data = rows.map((row) => ({
-      quotation_id: row.quotation_id,
-      quotation_url: row.quotation_url,
-      quotation_amount: row.quotation_amount,
-      quotation_offer: row.quotation_offer,
-      quotation_pay_amount: row.quotation_pay_amount,
-      created_at: row.created_at,
-
-      packageData: {
-        id: row.pkg_id,
-        title: row.pkg_title,
-        slug: row.pkg_slug,
-        short_description: row.pkg_short_description,
-        description: row.pkg_description,
-        price: row.pkg_price,
-        discount_price: row.pkg_discount_price,
-        features: row.pkg_features,
-        offer: row.pkg_offer,
-        image: row.pkg_image,
-        type: row.pkg_type,
-      },
-
-      client_id: row.client_id,
-      client_name: row.client_name,
-      client_email: row.client_email,
-      client_phone: row.client_phone,
-    }));
 
     res.status(200).json({
       success: true,
-      data,
+      data: rows,
       pagination: {
         total,
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+        hasNextPage: page < Math.ceil(total / limit),
+        hasPrevPage: page > 1,
       },
     });
   } catch (error) {
-    console.error("Pagination Error:", error.message);
+    console.error("Pagination Error:", error);
     res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Failed to fetch quotations",
     });
   }
 };

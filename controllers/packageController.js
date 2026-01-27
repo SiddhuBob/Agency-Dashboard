@@ -1,6 +1,6 @@
 const Package = require('../models/packageModel');
 
-// Manual slug function
+// ---------------------- SLUG GENERATOR ----------------------
 const createSlug = (text) => {
   return text
     .toLowerCase()
@@ -22,82 +22,113 @@ exports.createPackage = async (req, res) => {
       features,
       offer,
       sub_categories_id,
+      featured_point,
       type,
+      duration,
     } = req.body;
 
-    const sub_categories_id_parsed = sub_categories_id?.split(",")
+    // ✅ Validation error (Frontend will show this)
     if (!title || !price) {
-      return res.status(400).json({ message: 'title and price are required' });
+      return res.status(400).json({
+        success: false,
+        message: "Title and price are required"
+      });
     }
 
     const slug = createSlug(title);
 
-    // --- Build package data object ---
+    // ✅ Parse sub categories
+    const subCategoriesParsed = sub_categories_id
+      ? sub_categories_id
+          .split(',')
+          .map(id => Number(id.trim()))
+          .filter(id => !isNaN(id))
+      : [];
+
+    // ✅ Build data object
     const data = {
       title,
       slug,
-      short_description,
-      description,
-      price,
-      discount_price,
-      features,
-      offer,
-      type,
+      short_description: short_description || null,
+      description: description || null,
+      price: Number(price),
+      discount_price: discount_price ? Number(discount_price) : 0,
+      features: features ? JSON.parse(features) : [],
+      offer: offer || '',
+      featured_point: featured_point || null,
+      type: type || 'standard',
+      duration: duration || "",
     };
 
-    // 🔥 ADD IMAGE PATH IF FILE UPLOADED
+    // ✅ Image upload
     if (req.file) {
       data.image = `/uploads/packages/${req.file.filename}`;
     }
 
-    // --- Create package ---
+    // ✅ Create package
     const result = await Package.create(data);
     const packageId = result.insertId;
 
-    // --- Assign Subcategories ---
-    if (sub_categories_id_parsed && Array.isArray(sub_categories_id_parsed)) {
-      const ids = sub_categories_id_parsed.map(id => Number(id)).filter(id => !isNaN(id));
-      await Package.assignSubCategories(packageId, ids);
+    // ✅ Assign sub categories
+    if (subCategoriesParsed.length > 0) {
+      await Package.assignSubCategories(packageId, subCategoriesParsed);
     }
 
-    res.status(201).json({
+    // ✅ Success response (Frontend message)
+    return res.status(201).json({
+      success: true,
       message: "Package created successfully",
-      packageId,
-      result
+      data: {
+        packageId
+      }
     });
 
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Server error", error: err.message });
+    console.error("Create Package Error:", err);
+
+    // ✅ Duplicate slug / DB error example
+    if (err.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        success: false,
+        message: "Package with this title already exists"
+      });
+    }
+
+    // ✅ Default server error
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while creating package",
+      error: err.message
+    });
   }
 };
-
 
 // ---------------------- GET ALL PACKAGES ----------------------
 exports.getPackages = async (req, res) => {
   try {
-    let { page = 1, limit = 10, search = "" } = req.query;
+    let {
+      page = 1,
+      limit = 10,
+      search = "",
+      type = "all" // 👈 standard | custom | all
+    } = req.query;
 
-    // Robustly convert and validate inputs
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-
-    // FIX: If NaN, zero, or negative → convert to fallback values (10 and 1)
-    // By using Math.abs(), we ensure we always get a positive number if it was negative
-    let safeLimit = (isNaN(parsedLimit) || parsedLimit <= 0) ? 10 : Math.abs(parsedLimit);
-    let safePage = (isNaN(parsedPage) || parsedPage <= 0) ? 1 : Math.abs(parsedPage);
-
-    // Calculate offset based on safe values
+    const safeLimit = Math.max(parseInt(limit) || 10, 1);
+    const safePage = Math.max(parseInt(page) || 1, 1);
     const offset = (safePage - 1) * safeLimit;
 
-    // 1. Execute model functions
-    // Pass the already cleaned safe values to the model
-    const packages = await Package.findPaginated(search, safeLimit, offset);
-    const total = await Package.count(search);
+    const packages = await Package.findPaginated(
+      search,
+      type,
+      safeLimit,
+      offset
+    );
 
-    // 2. Send response
-    res.json({
-      page: safePage, // Use the safe values in the response
+    const total = await Package.count(search, type);
+
+    return res.json({
+      success: true,
+      page: safePage,
       limit: safeLimit,
       total,
       totalPages: Math.ceil(total / safeLimit),
@@ -105,8 +136,11 @@ exports.getPackages = async (req, res) => {
     });
 
   } catch (err) {
-    console.error("Error in getPackages controller:", err);
-    res.status(500).json({ message: "Server error" });
+    console.error("Get Packages Error:", err);
+    return res.status(500).json({
+      success: false,
+      message: "Server error"
+    });
   }
 };
 
@@ -114,54 +148,115 @@ exports.getPackages = async (req, res) => {
 exports.getPackageById = async (req, res) => {
   try {
     const { id } = req.params;
+
     const row = await Package.findById(id);
 
-    if (!row)
+    if (!row) {
       return res.status(404).json({ message: 'Package not found' });
+    }
 
-    res.json(row);
+    // ✅ Parse features safely
+    if (row.features) {
+      row.features = JSON.parse(row.features);
+    }
+
+    return res.json(row);
 
   } catch (err) {
-    res.status(500).json({ message: 'Server error', error: err.message });
+    console.error(err);
+    return res.status(500).json({
+      message: 'Server error',
+      error: err.message
+    });
   }
 };
 
+// ---------------------- UPDATE PACKAGE ----------------------
 // ---------------------- UPDATE PACKAGE ----------------------
 exports.updatePackage = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const {
-      title,
-      short_description,
-      description,
-      price,
-      discount_price,
-      features
-    } = req.body;
+    console.log("BODY:", req.body);
 
-    const data = {
-      title,
-      short_description,
-      description,
-      price,
-      discount_price,
-      features
-    };
+    const body = req.body || {};
+    const data = {};
 
-    if (title) {
-      data.slug = createSlug(title);
+    // ✅ Title + Slug
+    if (body.title) {
+      data.title = body.title;
+      data.slug = createSlug(body.title);
     }
 
+    // ✅ Text fields
+    if (body.short_description !== undefined)
+      data.short_description = body.short_description || null;
+
+    if (body.description !== undefined)
+      data.description = body.description || null;
+
+    if (body.duration !== undefined)
+      data.duration = body.duration || null;
+
+    // ✅ Pricing
+    if (body.price !== undefined)
+      data.price = Number(body.price);
+
+    if (body.discount_price !== undefined)
+      data.discount_price = Number(body.discount_price);
+
+    if (body.offer !== undefined)
+      data.offer = body.offer;
+
+    // ✅ Type
+    if (body.type !== undefined)
+      data.type = body.type;
+
+    // ✅ Features (General)
+    if (body.features !== undefined) {
+      data.features = Array.isArray(body.features)
+        ? JSON.stringify(body.features)
+        : JSON.stringify(JSON.parse(body.features));
+    }
+
+    // ✅ Featured Points (Category wise)
+    if (body.featured_point !== undefined) {
+      data.featured_point = Array.isArray(body.featured_point)
+        ? JSON.stringify(body.featured_point)
+        : JSON.stringify(JSON.parse(body.featured_point));
+    }
+
+    // ✅ Image update
+    if (req.file) {
+      data.image = `/uploads/packages/${req.file.filename}`;
+    }
+
+    // ✅ Update main package
     await Package.update(id, data);
 
-    res.json({ message: 'Package updated successfully' });
+    // ✅ Update sub categories (RESET & ASSIGN)
+    if (body.sub_categories_id !== undefined) {
+      const subCategoriesParsed = body.sub_categories_id
+        ? body.sub_categories_id
+            .split(',')
+            .map(id => Number(id.trim()))
+            .filter(id => !isNaN(id))
+        : [];
+    }
+
+    return res.json({
+      message: "Package updated successfully",
+    });
 
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error', error: err.message });
+    console.error("Update Package Error:", err);
+    return res.status(500).json({
+      message: "Server error",
+      error: err.message,
+    });
   }
 };
+
 
 // ---------------------- DELETE PACKAGE ----------------------
 exports.deletePackage = async (req, res) => {
@@ -170,9 +265,13 @@ exports.deletePackage = async (req, res) => {
 
     await Package.delete(id);
 
-    res.json({ message: 'Package deleted successfully' });
+    return res.json({ message: 'Package deleted successfully' });
 
   } catch (err) {
-    res.status(500).json({ message: 'Server error', error: err.message });
+    console.error("Delete Package Error:", err);
+    return res.status(500).json({
+      message: 'Server error',
+      error: err.message
+    });
   }
 };

@@ -2,6 +2,8 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
+const generatePassword = require('../utils/passwordGenerator');
+const { sendWelcomeMail } = require('../services/mail.service');
 
 const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS) || 10;
 const jwtSecret = process.env.JWT_SECRET || 'your_jwt_secret';
@@ -9,52 +11,73 @@ const jwtSecret = process.env.JWT_SECRET || 'your_jwt_secret';
 // --------------------- CREATE USER / REGISTER ---------------------
 exports.createUser = async (req, res) => {
   try {
-    const { type, name, email, phone, password } = req.body;
+    const { type, name, email, phone, role } = req.body;
 
-    if (!type || !name || !email || !password) {
-      return res.status(400).json({ message: 'Required fields missing' });
+    if (!type || !name || !email) {
+      return res.status(400).json({ message: "Required fields missing" });
     }
 
-    // Generate full image URL
+    // Image
     let image = null;
     if (req.file) {
       image = `/uploads/users/${req.file.filename}`;
     }
 
-    // Check email exists
+    // Check email
     const existingUser = await User.findByEmail(email);
     if (existingUser) {
-      return res.status(400).json({ message: 'Email already registered' });
+      return res.status(400).json({ message: "Email already registered" });
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    // Generate password
+    const plainPassword = generatePassword();
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    // Save user to DB
-    const userData = { type, name, email, phone, password: hashedPassword, image };
+    // Save user
+    const userData = {
+      type,
+      name,
+      email,
+      phone,
+      password: hashedPassword,
+      image,
+      role,
+    };
+
     const result = await User.create(userData);
-
     const newUserId = result.insertId;
 
-    // JWT Token
-    const token = jwt.sign({ id: newUserId, type }, jwtSecret, { expiresIn: '1d' });
+    // Send welcome mail
+    await sendWelcomeMail({
+      email,
+      name,
+      password: plainPassword,
+    });
+
+    // Token
+    const token = jwt.sign(
+      { id: newUserId, type },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
 
     res.status(201).json({
-      message: 'User created successfully',
+      message: "User created successfully & email sent",
       user: {
         id: newUserId,
         type,
         name,
         email,
         phone,
-        image
+        image,
+        role,
       },
-      token
+      token,
     });
 
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Server error', error: err.message });
+    res.status(500).json({ message: "Server error", error: err.message });
   }
 };
 
@@ -88,21 +111,28 @@ exports.getUsers = async (req, res) => {
 exports.getUserById = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = await User.findById(id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    res.json(user);
+    const user = await User.findById(id);
+
+    if (!user)
+      return res.status(404).json({ message: "User not found" });
+
+    res.json({
+      success: true,
+      user
+    });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Server error', error: err.message });
+    res.status(500).json({ message: "Server error", error: err.message });
   }
 };
+
 
 // --------------------- UPDATE USER ---------------------
 exports.updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const { type, name, email, phone, password } = req.body;
+    const { type, name, email, phone, password,role } = req.body;
 
     // Build data object dynamically
     const data = {};
@@ -111,6 +141,7 @@ exports.updateUser = async (req, res) => {
     if (name) data.name = name;
     if (email) data.email = email;
     if (phone) data.phone = phone;
+    if(role) data.role = role;
 
     if (password) {
       data.password = await bcrypt.hash(password, saltRounds);
@@ -187,3 +218,77 @@ exports.loginUser = async (req, res) => {
   }
 };
 
+
+
+
+// type based fetch 
+
+exports.getUsersByTypeWithDepartment = async (req, res) => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const search = req.query.search || "";
+    const type = req.query.type || "";
+
+    const users = await User.findByTypeWithDepartment({
+      page,
+      limit,
+      search,
+      type
+    });
+
+    const total = await User.countByTypeWithDepartment({
+      search,
+      type
+    });
+
+    res.json({
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      data: users
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      message: "Server error",
+      error: err.message
+    });
+  }
+};
+
+
+
+// controllers/userController.js
+
+exports.getUsersByDepartmentId = async (req, res) => {
+  try {
+    const { department_id, search = "" } = req.query;
+
+    if (!department_id) {
+      return res.status(400).json({
+        message: "department_id is required"
+      });
+    }
+
+    const users = await User.findByDepartmentId({
+      department_id,
+      search
+    });
+
+    res.json({
+      success: true,
+      total: users.length,
+      data: users
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      message: "Server error",
+      error: err.message
+    });
+  }
+};

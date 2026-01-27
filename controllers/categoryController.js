@@ -3,7 +3,7 @@ const Category = require('../models/categoryModel');
 // --------------------- CREATE CATEGORY ---------------------
 exports.createCategory = async (req, res) => {
   try {
-    const { name, slug, price } = req.body;
+    const { name, slug, department_id } = req.body;
 
     if (!name || !slug) {
       return res.status(400).json({ message: 'Name and slug are required' });
@@ -17,7 +17,7 @@ exports.createCategory = async (req, res) => {
       return res.status(400).json({ message: 'Slug already exists' });
     }
 
-    const result = await Category.create({ name, slug, price });
+    const result = await Category.create({ name, slug, department_id });
     res.status(201).json({ message: 'Category created', categoryId: result.insertId });
   } catch (err) {
     console.error(err);
@@ -70,9 +70,9 @@ exports.getCategoryById = async (req, res) => {
 exports.updateCategory = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, slug, price } = req.body;
+    const { name, slug, department_id } = req.body;
 
-    const data = { name, slug, price };
+    const data = { name, slug, department_id };
 
     await Category.update(id, data);
     res.json({ message: 'Category updated' });
